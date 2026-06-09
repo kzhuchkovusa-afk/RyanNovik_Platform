@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kirill's Game Lab</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Game Lab">
+<meta name="theme-color" content="#101a33">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="assets/kb-shared.css">
+<style>
+  .hello { font-size: clamp(24px, 7.5vw, 34px); font-weight: 900; letter-spacing: -.02em; margin: 6px 0 2px; }
+  .hub-head { display:flex; align-items:center; gap:12px; }
+  .hub-head .who { display:flex; align-items:center; gap:10px; }
+  .hub-head .who .av { font-size:34px; }
+  .door {
+    margin-top: auto; align-self:center; opacity:.45; font-size:13px; font-weight:800;
+    color: var(--ink-faint); background: transparent; border:0; padding:14px 18px;
+    letter-spacing:.02em;
+  }
+  .door .lock { display:inline-block; transform: translateY(1px); }
+  .door[aria-pressed="true"] { opacity:.9; color: var(--ink-soft); }
+  #login .kb-sub { margin-bottom: 6px; }
+</style>
+</head>
+<body>
+
+<!-- LOGIN (tap your face) -->
+<main id="login" class="kb-app" hidden>
+  <div class="kb-spacer"></div>
+  <div class="kb-center">
+    <div style="font-size:30px;font-weight:900;letter-spacing:-.02em">🧠 Kirill's Game Lab</div>
+    <p class="kb-sub">Who's playing? Tap your picture.</p>
+    <div class="kb-faces" id="faces"></div>
+  </div>
+  <div class="kb-spacer"></div>
+</main>
+
+<!-- HUB -->
+<main id="hub" class="kb-app" hidden>
+  <header class="kb-top hub-head">
+    <div class="who"><span class="av" id="hubAv">🦖</span>
+      <div>
+        <div class="hello" id="hello">Hey!</div>
+      </div>
+    </div>
+    <div class="grow"></div>
+    <button class="kb-btn kb-btn--round" id="sound" aria-label="Sound on/off">🔊</button>
+  </header>
+
+  <div class="kb-chip" id="streak" style="align-self:flex-start;margin-bottom:16px">🔥 streak</div>
+
+  <section class="kb-tiles" aria-label="Games">
+    <a class="kb-tile kb-tile--attention span2" href="game-brick-hunt.html" data-snd>
+      <span class="hero-badge">⭐ Today's hero</span>
+      <span class="emoji">🔍</span>
+      <span>
+        <span class="nm">Brick Hunt</span><br>
+        <span class="skill">Focus Power · find the hidden bricks</span>
+      </span>
+    </a>
+    <a class="kb-tile kb-tile--speed" href="game-ref-rush.html" data-snd>
+      <span class="emoji">⚽</span>
+      <span>
+        <span class="nm">Ref Rush</span><br>
+        <span class="skill">Quick Brain · make the call</span>
+      </span>
+    </a>
+    <a class="kb-tile kb-tile--memory" href="game-dino-match.html" data-snd>
+      <span class="emoji">🦕</span>
+      <span>
+        <span class="nm">Dino Match</span><br>
+        <span class="skill">Memory Power · find the pairs</span>
+      </span>
+    </a>
+  </section>
+
+  <button class="door" id="door" aria-label="For grown-ups — press and hold">
+    <span class="lock">🔒</span> for grown-ups · hold
+  </button>
+</main>
+
+<script src="assets/kb-shared.js"></script>
+<script>
+(function () {
+  var P = KB.PROFILE, login = KB.$("#login"), hub = KB.$("#hub");
+
+  function showHub() {
+    login.hidden = true; hub.hidden = false;
+    KB.$("#hubAv").textContent = P.avatar;
+    KB.$("#hello").textContent = "Hey " + P.name + "! 👋";
+    KB.$("#streak").textContent = KB.streak.chipText();
+    paintSound();
+  }
+  function showLogin() {
+    hub.hidden = true; login.hidden = false;
+    var faces = KB.$("#faces"); faces.innerHTML = "";
+    faces.appendChild(KB.el("button", {
+      class: "kb-face", "data-on": KB.user.current() === P.id ? "1" : "0",
+      "aria-label": "Play as " + P.name,
+      onclick: function () { KB.audio.start(); KB.user.setCurrent(P.id); showHub(); }
+    }, [KB.el("span", { class: "emoji", text: P.avatar }), KB.el("span", { class: "nm", text: P.name })]));
+  }
+
+  // sound toggle
+  function paintSound() { KB.$("#sound").textContent = KB.audio.enabled ? "🔊" : "🔇"; }
+  KB.$("#sound").addEventListener("click", function () { KB.audio.toggle(); paintSound(); KB.audio.tap(); });
+
+  // play a tap when opening a game
+  KB.$all("[data-snd]").forEach(function (a) {
+    a.addEventListener("click", function () { KB.audio.start(); });
+  });
+
+  // hidden parent door — press & hold 600ms
+  (function () {
+    var door = KB.$("#door"), timer = null;
+    function start(e) {
+      door.setAttribute("aria-pressed", "true");
+      timer = setTimeout(function () { door.removeAttribute("aria-pressed"); KB.nav.toParent(); }, 600);
+    }
+    function cancel() { door.removeAttribute("aria-pressed"); clearTimeout(timer); }
+    door.addEventListener("pointerdown", start);
+    ["pointerup", "pointerleave", "pointercancel"].forEach(function (ev) { door.addEventListener(ev, cancel); });
+    door.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+  })();
+
+  // remember last player → straight to hub
+  KB.ready(function () { KB.user.current() === P.id ? showHub() : showLogin(); });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ref Rush</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Ref Rush">
+<meta name="theme-color" content="#101a33">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="assets/kb-shared.css">
+<style>
+  :root { --accent:#4FB7FF; --accent-ink:#04223a; }
+  .progress-wrap { display:flex; align-items:center; gap:10px; margin-bottom:8px; }
+  .progress-wrap .kb-bar { flex:1; }
+  .warm { background: rgba(255,209,102,.16); border-color: var(--warn); color: var(--warn); }
+  .prompt { font-size: clamp(21px, 6vw, 30px); font-weight: 900; text-align:center; margin: 10px 0 6px; }
+  .scene { min-height: 210px; display:flex; align-items:center; justify-content:center; }
+  .light { width:128px; height:128px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:62px; background:#c0463f; box-shadow: inset 0 0 0 10px rgba(255,255,255,.07), 0 14px 30px rgba(0,0,0,.3); transition: background .08s ease; cursor:pointer; }
+  .light.go { background:#27c083; }
+  .goalbox { position:relative; width:250px; height:180px; }
+  .goalbox .net { font-size:128px; position:absolute; left:50%; top:54%; transform:translate(-50%,-50%); }
+  .goalbox .ball { font-size:42px; position:absolute; transform:translate(-50%,-50%); filter: drop-shadow(0 4px 6px rgba(0,0,0,.3)); }
+  .vs { display:flex; align-items:center; justify-content:center; gap:22px; font-size:72px; }
+  .vs .x { font-size:22px; color:var(--ink-soft); font-weight:900; }
+  .opts { display:flex; gap:12px; justify-content:center; flex-wrap:wrap; }
+  .opt { width:86px; height:86px; font-size:46px; border-radius:18px; background:var(--surface); border:1px solid var(--line); display:flex; align-items:center; justify-content:center; cursor:pointer; transition: transform .08s; }
+  .opt:active { transform: scale(.9); }
+  .choices { display:flex; gap:14px; justify-content:center; flex-wrap:wrap; margin-top:14px; }
+  .choices .kb-btn { min-width:150px; }
+  .tbar { height:10px; border-radius:999px; background:var(--surface-2); overflow:hidden; margin:18px auto 0; max-width:420px; }
+  .tbar > i { display:block; height:100%; width:100%; background:var(--accent); border-radius:999px; }
+  .tbar.hide { visibility:hidden; }
+  .stars { font-size:46px; letter-spacing:6px; }
+  .scene.good { animation: kb-pop .3s ease; }
+  .scene.bad { animation: kb-shake .3s ease; }
+</style>
+</head>
+<body>
+<main class="kb-app">
+  <header class="kb-top">
+    <button class="kb-btn kb-btn--round" id="home" aria-label="Back to hub">🏠</button>
+    <h1>⚽ Ref Rush</h1>
+    <div class="grow"></div>
+    <button class="kb-btn kb-btn--round" id="sound" aria-label="Sound on/off">🔊</button>
+  </header>
+
+  <section id="start" class="kb-center">
+    <div style="font-size:64px">⚽🏁</div>
+    <h2 class="kb-title-xl">Ref Rush</h2>
+    <p class="kb-sub">You're the ref! Make the call fast — goal or no goal, go on green, spot the match. We'll warm up first. No way to lose!</p>
+    <button class="kb-btn kb-btn--primary kb-btn--xl" id="startBtn">Let's go ▶</button>
+  </section>
+
+  <section id="play" hidden>
+    <div class="progress-wrap">
+      <span class="kb-chip" id="chip">Warm-up</span>
+      <div class="kb-bar"><i id="bar"></i></div>
+    </div>
+    <p class="prompt" id="prompt">Get ready…</p>
+    <div class="scene" id="scene"></div>
+    <div class="choices" id="choices"></div>
+    <div class="tbar hide" id="tbar"><i id="tbarFill"></i></div>
+  </section>
+
+  <section id="done" class="kb-center" hidden>
+    <div class="stars" id="stars">⭐</div>
+    <h2 class="kb-title-xl" id="doneTitle">Quick calls!</h2>
+    <p class="kb-sub" id="doneMsg"></p>
+    <button class="kb-btn kb-btn--primary kb-btn--xl" id="again">Play again 🔁</button>
+    <button class="kb-btn kb-btn--xl" id="doneHome">Done — back home</button>
+  </section>
+</main>
+
+<script src="assets/kb-shared.js"></script>
+<script>
+(function () {
+  var K = KB;
+  // ---- CONFIG (re-skin: prompts, plan, timer feel) ----
+  var CONFIG = {
+    skill: "speed", game: "ref-rush",
+    cars: ["🚗","🏎️","🚙","🚕","🚐","🚌","🛻"],
+    timer: { startMs: 3800, stepMs: 200, floorMs: 2200, reactRefMs: 1400 },
+    // p = practice (no score). order mixes soccer + racing.
+    plan: ["green:p","goal:p","goal","pick","same","green","pick","goal","same","pick"]
+  };
+
+  // ---------- round generators (ctx: scene, choices, setPrompt, resolve, budget) ----------
+  function bigCall(label, cb) { return K.el("button", { class: "kb-btn kb-btn--primary", text: label, onclick: cb }); }
+  function altCall(label, cb)  { return K.el("button", { class: "kb-btn", text: label, onclick: cb }); }
+
+  var GENS = {
+    // reaction: wait for green, then GO
+    green: function (ctx) {
+      ctx.reaction = true;
+      ctx.setPrompt("Wait for GREEN… then GO!");
+      var light = K.el("div", { class: "light", text: "🔴" });
+      ctx.scene.appendChild(light);
+      var go = K.el("button", { class: "kb-btn kb-btn--primary kb-btn--xl", text: "GO! 🏁", style:{maxWidth:"260px"} });
+      ctx.choices.appendChild(go);
+      var greenAt = 0, armed = false, to = null;
+      function arm() {
+        light.classList.remove("go"); light.textContent = "🔴"; armed = false;
+        to = setTimeout(function () { light.classList.add("go"); light.textContent = "🟢"; greenAt = Date.now(); armed = true; K.audio.tap(); }, 700 + Math.random() * 1500);
+      }
+      function tap() {
+        if (!armed) { K.audio.wrong(); light.classList.add("kb-shake"); setTimeout(function(){light.classList.remove("kb-shake");},300); clearTimeout(to); arm(); return; }
+        ctx.resolve(true, Date.now() - greenAt);
+      }
+      go.addEventListener("click", tap); light.addEventListener("click", tap);
+      arm();
+    },
+    // soccer: goal or no goal
+    goal: function (ctx) {
+      ctx.setPrompt("GOAL or NO GOAL?");
+      var isGoal = Math.random() < 0.5;
+      var box = K.el("div", { class: "goalbox" });
+      box.appendChild(K.el("div", { class: "net", text: "🥅" }));
+      var ball = K.el("div", { class: "ball", text: "⚽" });
+      if (isGoal) { ball.style.left = "47%"; ball.style.top = "50%"; }
+      else { var p = K.pick([["12%","34%"],["82%","34%"],["47%","2%"]]); ball.style.left = p[0]; ball.style.top = p[1]; }
+      box.appendChild(ball); ctx.scene.appendChild(box);
+      ctx.choices.appendChild(bigCall("GOAL ⚽", function () { ctx.resolve(isGoal); }));
+      ctx.choices.appendChild(altCall("NO GOAL 🙅", function () { ctx.resolve(!isGoal); }));
+    },
+    // racing: same car or different?
+    same: function (ctx) {
+      ctx.setPrompt("Same car — or different?");
+      var a = K.pick(CONFIG.cars), same = Math.random() < 0.5;
+      var b = same ? a : K.pick(CONFIG.cars.filter(function (c) { return c !== a; }));
+      var vs = K.el("div", { class: "vs" }, [K.el("span", { text: a }), K.el("span", { class: "x", text: "vs" }), K.el("span", { text: b })]);
+      ctx.scene.appendChild(vs);
+      ctx.choices.appendChild(bigCall("SAME ✅", function () { ctx.resolve(same); }));
+      ctx.choices.appendChild(altCall("DIFFERENT 🔀", function () { ctx.resolve(!same); }));
+    },
+    // quick pick: tap the named thing
+    pick: function (ctx) {
+      var sets = [
+        { q: "Tap the race car 🏎️", t: "🏎️", pool: ["🚗","🚙","🚌","🛻","🚐"] },
+        { q: "Tap the soccer ball ⚽", t: "⚽", pool: ["🏀","🎾","🏐","🥎","🎱"] },
+        { q: "Tap the GREEN light 🟢", t: "🟢", pool: ["🔴","🟡","🟠"] },
+        { q: "Tap the checkered flag 🏁", t: "🏁", pool: ["🚩","🏳️","🎌"] }
+      ];
+      var s = K.pick(sets);
+      ctx.setPrompt(s.q);
+      var opts = K.shuffle(s.pool.slice()).slice(0, 3); opts.push(s.t); K.shuffle(opts);
+      var row = K.el("div", { class: "opts" });
+      opts.forEach(function (e) {
+        row.appendChild(K.el("button", { class: "opt", text: e, onclick: function () { ctx.resolve(e === s.t); } }));
+      });
+      ctx.scene.appendChild(row);
+    }
+  };
+
+  // ---------- engine ----------
+  var S = {};
+  function show(id) { ["start","play","done"].forEach(function (s) { K.$("#" + s).hidden = (s !== id); }); }
+  function paintSound() { K.$("#sound").textContent = K.audio.enabled ? "🔊" : "🔇"; }
+  K.$("#sound").addEventListener("click", function () { K.audio.toggle(); paintSound(); K.audio.tap(); });
+  K.$("#home").addEventListener("click", function () { K.audio.tap(); K.nav.toHub(); });
+  K.$("#doneHome").addEventListener("click", function () { K.audio.tap(); K.nav.toHub(); });
+  K.$("#startBtn").addEventListener("click", begin);
+  K.$("#again").addEventListener("click", begin);
+
+  function begin() {
+    K.audio.start();
+    S = { i: 0, results: [], timedScored: 0, t0: Date.now() };
+    show("play");
+    nextRound();
+  }
+
+  function budgetFor(scored, reaction) {
+    if (reaction) return CONFIG.timer.reactRefMs;
+    if (!scored) return 6000; // generous in warm-up
+    var b = CONFIG.timer.startMs - S.timedScored * CONFIG.timer.stepMs;
+    return Math.max(CONFIG.timer.floorMs, b); // floors out — never impossible
+  }
+
+  function nextRound() {
+    var total = CONFIG.plan.length;
+    if (S.i >= total) return finish();
+    var spec = CONFIG.plan[S.i].split(":");
+    var name = spec[0], scored = spec[1] !== "p";
+    K.$("#bar").style.width = Math.round((S.i / total) * 100) + "%";
+    var chip = K.$("#chip");
+    if (scored) { chip.textContent = "Call " + (S.i - countPractice() + 1); chip.classList.remove("warm"); }
+    else { chip.textContent = "Warm-up"; chip.classList.add("warm"); }
+
+    var scene = K.$("#scene"), choices = K.$("#choices");
+    scene.innerHTML = ""; choices.innerHTML = ""; scene.className = "scene";
+    var tbar = K.$("#tbar"); tbar.classList.add("hide");
+
+    var ctx = { scene: scene, choices: choices, reaction: false,
+      setPrompt: function (t) { K.$("#prompt").textContent = t; } };
+    var answered = false, expireTo = null, shownAt;
+
+    ctx.resolve = function (correct, rtOverride) {
+      if (answered) return; answered = true;
+      clearTimeout(expireTo);
+      var rt = rtOverride != null ? rtOverride : (Date.now() - shownAt);
+      // feedback (gentle, never a "fail")
+      scene.classList.add(correct ? "good" : "bad");
+      if (correct) { K.audio.correct(); } else { K.audio.wrong(); }
+      if (scored) S.results.push({ correct: !!correct, rt: rt, budget: ctx.budget });
+      K.$("#bar").style.width = Math.round(((S.i + 1) / total) * 100) + "%";
+      S.i++;
+      setTimeout(nextRound, 680);
+    };
+
+    // build round, then set budget + timer
+    GENS[name](ctx);
+    ctx.budget = budgetFor(scored, ctx.reaction);
+    shownAt = Date.now();
+
+    if (scored && !ctx.reaction) {
+      tbar.classList.remove("hide");
+      var fill = K.$("#tbarFill");
+      fill.style.transition = "none"; fill.style.width = "100%";
+      // next frame → animate to 0 across the (floored) budget
+      requestAnimationFrame(function () { requestAnimationFrame(function () {
+        fill.style.transition = "width " + ctx.budget + "ms linear"; fill.style.width = "0%";
+      }); });
+      expireTo = setTimeout(function () { K.fx.toast("Too slow — keep going! 💪"); ctx.resolve(false, ctx.budget); }, ctx.budget);
+    }
+  }
+
+  function countPractice() { return CONFIG.plan.filter(function (p) { return p.split(":")[1] === "p"; }).length; }
+  function median(a) { if (!a.length) return 0; var s = a.slice().sort(function (x, y) { return x - y; }); var m = s.length >> 1; return s.length % 2 ? s[m] : Math.round((s[m - 1] + s[m]) / 2); }
+
+  function finish() {
+    K.$("#bar").style.width = "100%";
+    var res = S.results;
+    var correctN = res.filter(function (r) { return r.correct; }).length;
+    var roundScores = res.map(function (r) {
+      var sp = K.clamp((r.budget - r.rt) / r.budget, 0, 1);
+      return r.correct ? (60 + 40 * sp) : (20 * sp);
+    });
+    var score = roundScores.length ? Math.round(roundScores.reduce(function (a, b) { return a + b; }, 0) / roundScores.length) : 0;
+    var medRt = median(res.map(function (r) { return r.rt; }));
+    var dur = Math.round((Date.now() - S.t0) / 1000);
+    K.sessions.add({
+      skill: CONFIG.skill, game: CONFIG.game, score: score, durationSec: dur,
+      details: { correct: correctN, total: res.length, accuracyPct: Math.round(100 * correctN / Math.max(1, res.length)), medianRtMs: medRt }
+    });
+    K.$("#stars").textContent = score >= 85 ? "⭐⭐⭐" : score >= 65 ? "⭐⭐" : "⭐";
+    K.$("#doneTitle").textContent = score >= 85 ? "Lightning ref! ⚡" : score >= 65 ? "Quick calls! 🏁" : "Good hustle! 👏";
+    K.$("#doneMsg").textContent = "You got " + correctN + " of " + res.length + " calls right. Quick thinking gets easier the more you play!";
+    show("done");
+    K.fx.confetti(110); K.audio.win();
+  }
+
+  K.ready(function () { paintSound(); show("start"); });
+})();
+</script>
+</body>
+</html>

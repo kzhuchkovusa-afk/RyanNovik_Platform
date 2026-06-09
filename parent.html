@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kirill's Brain Progress</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Brain Progress">
+<meta name="theme-color" content="#101a33">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="assets/kb-shared.css">
+<style>
+  /* PIN gate */
+  .dots { display:flex; gap:14px; justify-content:center; margin:6px 0 4px; }
+  .dot { width:18px; height:18px; border-radius:50%; border:2px solid var(--line); }
+  .dot[data-on="1"] { background: var(--accent); border-color: var(--accent); }
+  .pad { display:grid; grid-template-columns: repeat(3, 1fr); gap:12px; max-width:300px; margin:18px auto 0; }
+  .key { height:72px; border-radius:18px; background: var(--surface); border:1px solid var(--line); color:var(--ink);
+         font-size:26px; font-weight:800; cursor:pointer; }
+  .key:active { transform: scale(.95); }
+  .key.wide { font-size:18px; }
+
+  /* dashboard */
+  .note { color: var(--ink-soft); font-size:14px; line-height:1.45; }
+  .bp { display:flex; flex-direction:column; gap:14px; }
+  .bp-card { background: var(--surface); border:1px solid var(--line); border-radius: var(--r-lg); padding:18px; }
+  .bp-head { display:flex; align-items:center; gap:12px; }
+  .bp-head .ic { font-size:30px; }
+  .bp-head .lab { font-size:20px; font-weight:900; }
+  .bp-head .plays { margin-left:auto; font-size:13px; font-weight:800; color:var(--ink-faint); }
+  .bp-blurb { color: var(--ink-soft); font-size:14px; margin:6px 0 12px; }
+  .bp-score { display:flex; align-items:baseline; gap:10px; }
+  .bp-score .num { font-size:52px; font-weight:900; letter-spacing:-.03em; line-height:1; }
+  .bp-score .of { color:var(--ink-faint); font-weight:800; }
+  .bp-score .delta { margin-left:auto; font-weight:900; font-size:18px; padding:6px 12px; border-radius:999px; background:var(--surface-2); }
+  .bp-meta { color:var(--ink-soft); font-size:14px; margin:8px 0 2px; }
+  .bp-meta b { color: var(--ink); }
+  .spark { margin:10px 0 6px; }
+  .spark .cap { display:flex; justify-content:space-between; font-size:12px; color:var(--ink-faint); font-weight:700; margin-top:2px; }
+  .bp-foot { display:flex; justify-content:space-between; font-size:13px; color:var(--ink-faint); margin-top:8px; }
+  .calib { display:flex; align-items:center; gap:12px; padding:6px 0; }
+  .calib .pill { background: rgba(255,209,102,.16); color: var(--warn); border:1px solid var(--warn);
+                 border-radius:999px; padding:6px 14px; font-weight:900; font-size:15px; }
+  .calib .cd { display:flex; gap:7px; }
+  .calib .cd i { width:14px; height:14px; border-radius:50%; background:var(--surface-2); border:1px solid var(--line); }
+  .calib .cd i[data-on="1"] { background: var(--accent); border-color: var(--accent); }
+  .calib .txt { font-size:14px; color:var(--ink-soft); }
+  .tools { display:flex; gap:10px; margin-top:18px; flex-wrap:wrap; }
+  .tools .kb-btn { flex:1; min-width:140px; }
+  .danger { color:#ff9a9a; }
+</style>
+</head>
+<body>
+
+<!-- PIN GATE -->
+<main id="gate" class="kb-app">
+  <div class="kb-spacer"></div>
+  <div class="kb-center">
+    <div style="font-size:48px">🔒</div>
+    <h2 class="kb-title-xl">Grown-ups only</h2>
+    <p class="kb-sub">Enter the 4-digit PIN to see Kirill's progress.</p>
+    <div class="dots" id="dots"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
+    <div class="pad" id="pad"></div>
+    <button class="kb-btn kb-btn--ghost" id="gateBack" style="margin-top:14px">← Back to Game Lab</button>
+  </div>
+  <div class="kb-spacer"></div>
+</main>
+
+<!-- DASHBOARD -->
+<main id="dash" class="kb-app" hidden>
+  <header class="kb-top">
+    <h1>🧠 Brain Progress</h1>
+    <div class="grow"></div>
+    <button class="kb-btn kb-btn--round" id="lock" aria-label="Lock">🔒</button>
+  </header>
+  <p class="note" id="lead"></p>
+  <div class="bp" id="cards" style="margin-top:14px"></div>
+
+  <div class="tools">
+    <button class="kb-btn" id="toHub">🏠 Back to Game Lab</button>
+    <button class="kb-btn" id="reset"><span class="danger">↺ Reset progress</span></button>
+  </div>
+  <p class="note" style="margin-top:14px">
+    Honest by design: these scores come from how Kirill <b>actually plays</b> — they show his
+    progress over time inside the games. They are not a medical, clinical, or IQ assessment.
+  </p>
+</main>
+
+<script src="assets/kb-shared.js"></script>
+<script>
+(function () {
+  var K = KB, P = K.PROFILE;
+  var entry = "";
+
+  /* ---------- PIN gate ---------- */
+  function paintDots() {
+    K.$all("#dots .dot").forEach(function (d, i) { d.setAttribute("data-on", i < entry.length ? "1" : "0"); });
+  }
+  function buildPad() {
+    var pad = K.$("#pad"); pad.innerHTML = "";
+    ["1","2","3","4","5","6","7","8","9","⌫","0","OK"].forEach(function (k) {
+      var b = K.el("button", { class: "key" + (k === "⌫" || k === "OK" ? " wide" : ""), text: k });
+      b.addEventListener("click", function () {
+        K.audio.tap();
+        if (k === "⌫") entry = entry.slice(0, -1);
+        else if (k === "OK") return check();
+        else if (entry.length < 4) entry += k;
+        paintDots();
+        if (entry.length === 4) check();
+      });
+      pad.appendChild(b);
+    });
+  }
+  function check() {
+    if (entry === P.parentPIN) { K.audio.correct(); openDash(); }
+    else {
+      K.audio.wrong(); var d = K.$("#dots"); d.classList.add("kb-shake");
+      setTimeout(function () { d.classList.remove("kb-shake"); entry = ""; paintDots(); }, 350);
+    }
+  }
+  K.$("#gateBack").addEventListener("click", function () { K.audio.tap(); K.nav.toHub(); });
+
+  /* ---------- dashboard ---------- */
+  function openDash() {
+    K.$("#gate").hidden = true; K.$("#dash").hidden = false;
+    render();
+  }
+  K.$("#lock").addEventListener("click", function () { K.audio.tap(); entry = ""; paintDots(); K.$("#dash").hidden = true; K.$("#gate").hidden = false; });
+  K.$("#toHub").addEventListener("click", function () { K.audio.tap(); K.nav.toHub(); });
+  K.$("#reset").addEventListener("click", function () {
+    if (window.confirm("Reset all of " + P.name + "'s game progress? This can't be undone.")) {
+      K.sessions.reset(); render();
+    }
+  });
+
+  function sparkSVG(spark, color) {
+    var W = 280, H = 56, pad = 7;
+    var n = spark.length;
+    var pts = spark.map(function (d, i) {
+      return { x: pad + (i / (n - 1)) * (W - 2 * pad),
+               y: d.value == null ? null : (H - pad - (d.value / 100) * (H - 2 * pad)) };
+    });
+    var seg = pts.filter(function (p) { return p.y != null; })
+                 .map(function (p) { return p.x.toFixed(1) + "," + p.y.toFixed(1); });
+    var base = '<line x1="' + pad + '" y1="' + (H - pad) + '" x2="' + (W - pad) + '" y2="' + (H - pad) + '" stroke="rgba(255,255,255,.12)" stroke-width="1"/>';
+    var poly = seg.length > 1 ? '<polyline fill="none" stroke="' + color + '" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="' + seg.join(" ") + '"/>' : "";
+    var dots = pts.filter(function (p) { return p.y != null; })
+      .map(function (p) { return '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="3.4" fill="' + color + '"/>'; }).join("");
+    return '<svg class="sparksvg" viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;display:block" role="img" aria-label="14-day trend">' + base + poly + dots + "</svg>";
+  }
+
+  function card(skill) {
+    var m = K.SKILLS[skill], bp = K.scoring.brainPower(skill);
+    var el = K.el("div", { class: "bp-card" });
+    var head =
+      '<div class="bp-head"><span class="ic">' + m.icon + '</span><span class="lab">' + m.label + '</span>' +
+      '<span class="plays">' + bp.plays + ' play' + (bp.plays === 1 ? "" : "s") + '</span></div>' +
+      '<div class="bp-blurb">' + m.blurb + '</div>';
+
+    if (bp.state === "calibrating") {
+      var dotsHtml = "";
+      for (var i = 0; i < 3; i++) dotsHtml += '<i data-on="' + (i < bp.plays ? "1" : "0") + '"></i>';
+      var left = 3 - bp.plays;
+      el.innerHTML = head +
+        '<div class="calib"><span class="pill">Calibrating</span>' +
+        '<span class="cd">' + dotsHtml + '</span>' +
+        '<span class="txt">' + left + ' more play' + (left === 1 ? "" : "s") + ' to unlock a score</span></div>';
+      return el;
+    }
+
+    var deltaColor = bp.deltaPct >= 0 ? "var(--good)" : "var(--warn)";
+    var arrow = bp.deltaPct > 0 ? "▲" : bp.deltaPct < 0 ? "▼" : "•";
+    el.innerHTML = head +
+      '<div class="bp-score">' +
+        '<span class="num" style="color:' + m.color + '">' + bp.current + '</span>' +
+        '<span class="of">/ 100 Brain Power</span>' +
+        '<span class="delta" style="color:' + deltaColor + '">' + arrow + " " + K.pctSigned(bp.deltaPct) + '</span>' +
+      '</div>' +
+      '<div class="bp-meta">Started at <b>' + bp.baseline + '</b> → now <b>' + bp.current + '</b> <span style="color:var(--ink-faint)">(' + K.pctSigned(bp.deltaPct) + ' since start)</span></div>' +
+      '<div class="spark">' + sparkSVG(bp.spark, m.color) +
+        '<div class="cap"><span>14 days ago</span><span>today</span></div></div>' +
+      '<div class="bp-foot"><span>Last played ' + K.fmtAgo(bp.lastTs) + '</span><span>' + bp.plays + ' total plays</span></div>';
+    return el;
+  }
+
+  function render() {
+    K.$("#lead").innerHTML = "Three brain skills, measured from " + P.name + "'s real gameplay. " +
+      "A skill shows <b>Calibrating</b> until it has 3 plays — never a made-up number.";
+    var wrap = K.$("#cards"); wrap.innerHTML = "";
+    ["attention", "speed", "memory"].forEach(function (s) { wrap.appendChild(card(s)); });
+  }
+
+  K.ready(function () { buildPad(); paintDots(); });
+})();
+</script>
+</body>
+</html>
