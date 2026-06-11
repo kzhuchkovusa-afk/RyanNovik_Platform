@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Brick Hunt</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Brick Hunt">
+<meta name="theme-color" content="#101a33">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="assets/kb-shared.css">
+<style>
+  :root { --accent: #FFC93C; --accent-ink:#3a2a00; }
+  .progress-wrap { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+  .progress-wrap .kb-bar { flex:1; }
+  .instr { font-size: clamp(19px, 5.4vw, 26px); font-weight: 900; text-align: center; margin: 2px 0 14px; }
+  .instr .tgt { display:inline-block; font-size:1.35em; transform: translateY(3px); }
+  .board { display:grid; gap:8px; width:100%; max-width:520px; margin:0 auto; }
+  .cell {
+    aspect-ratio: 1; border:1px solid var(--line); border-radius:14px;
+    background: var(--surface); font-size: clamp(24px, 7.6vw, 40px);
+    display:flex; align-items:center; justify-content:center; cursor:pointer;
+    position:relative; transition: transform .08s ease, background .15s ease; user-select:none;
+  }
+  .cell:active { transform: scale(.92); }
+  .cell.hit { background: rgba(70,230,168,.20); border-color: var(--good); }
+  .cell.hit::after {
+    content:"✓"; position:absolute; top:-7px; right:-7px; background: var(--good); color:#06281f;
+    width:24px; height:24px; border-radius:50%; font-size:15px; font-weight:900;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .boards2 .lab { font-size:13px; font-weight:800; color:var(--ink-soft); text-align:center; margin:8px 0 6px; }
+  .boards2 .board { max-width:460px; }
+  #boardA { pointer-events:none; opacity:.97; }
+  .stars { font-size:46px; letter-spacing:6px; }
+  .home { }
+</style>
+</head>
+<body>
+<main class="kb-app">
+  <header class="kb-top">
+    <button class="kb-btn kb-btn--round home" id="home" aria-label="Back to hub">🏠</button>
+    <h1>🔍 Brick Hunt</h1>
+    <div class="grow"></div>
+    <button class="kb-btn kb-btn--round" id="sound" aria-label="Sound on/off">🔊</button>
+  </header>
+
+  <!-- START -->
+  <section id="start" class="kb-center">
+    <div style="font-size:64px">🧱🔍</div>
+    <h2 class="kb-title-xl">Brick Hunt</h2>
+    <p class="kb-sub">Find the hidden bricks, spot what's different, and pick the odd one out. Take your time — there's no clock!</p>
+    <button class="kb-btn kb-btn--primary kb-btn--xl" id="startBtn">Start hunting ▶</button>
+  </section>
+
+  <!-- PLAY -->
+  <section id="play" hidden>
+    <div class="progress-wrap">
+      <span class="kb-chip" id="roundChip">Round 1</span>
+      <div class="kb-bar"><i id="bar"></i></div>
+    </div>
+    <p class="instr" id="instr"></p>
+    <div id="stage"></div>
+  </section>
+
+  <!-- DONE -->
+  <section id="done" class="kb-center" hidden>
+    <div class="stars" id="stars">⭐</div>
+    <h2 class="kb-title-xl" id="doneTitle">Great focus!</h2>
+    <p class="kb-sub" id="doneMsg"></p>
+    <button class="kb-btn kb-btn--primary kb-btn--xl" id="again">Play again 🔁</button>
+    <button class="kb-btn kb-btn--xl" id="doneHome">Done — back home</button>
+  </section>
+</main>
+
+<script src="assets/kb-shared.js"></script>
+<script>
+(function () {
+  // ---- CONFIG (re-skin here: theme + rounds) ----
+  var CONFIG = {
+    skill: "attention", game: "brick-hunt",
+    theme: {
+      blocks: ["🧱","🟦","🟩","🟨","🟥","🟧","🟪","🟫","🔶","🔷","💎","⭐","⬜"],
+      tools:  ["⛏️","🔨","🔧","🪣","🧰","⚙️","📦","🪵","🪟","🚪"],
+      nature: ["🌳","🌷","🌻","🍄","🌿"],
+      friends:["🐑","🐤","🐝","🐢"]
+    },
+    rounds: [
+      { mode:"find", targets:2, cells:12, cols:4 },   // easy first win (~20s)
+      { mode:"odd",  cells:12, cols:4 },
+      { mode:"spot", diffs:2, rows:3, cols:4 },
+      { mode:"find", targets:3, cells:20, cols:5 },
+      { mode:"odd",  cells:20, cols:5 },
+      { mode:"spot", diffs:3, rows:4, cols:4 }
+    ]
+  };
+
+  var K = KB, P = K.PROFILE;
+  var pool = [].concat(CONFIG.theme.blocks, CONFIG.theme.tools, CONFIG.theme.nature, CONFIG.theme.friends);
+
+  var S = {}; // session state
+
+  function show(id) { ["start","play","done"].forEach(function (s) { K.$("#" + s).hidden = (s !== id); }); }
+
+  // sound toggle
+  function paintSound() { K.$("#sound").textContent = K.audio.enabled ? "🔊" : "🔇"; }
+  K.$("#sound").addEventListener("click", function () { K.audio.toggle(); paintSound(); K.audio.tap(); });
+  K.$("#home").addEventListener("click", function () { K.audio.tap(); K.nav.toHub(); });
+  K.$("#doneHome").addEventListener("click", function () { K.audio.tap(); K.nav.toHub(); });
+  K.$("#startBtn").addEventListener("click", begin);
+  K.$("#again").addEventListener("click", begin);
+
+  function begin() {
+    K.audio.start();
+    S = { i: 0, t0: Date.now(), roundScores: [], wrong: 0, modes: {} };
+    show("play");
+    nextRound();
+  }
+
+  function setProgress() {
+    K.$("#bar").style.width = Math.round((S.i / CONFIG.rounds.length) * 100) + "%";
+    K.$("#roundChip").textContent = "Round " + (S.i + 1) + " / " + CONFIG.rounds.length;
+  }
+
+  function nextRound() {
+    if (S.i >= CONFIG.rounds.length) return finish();
+    setProgress();
+    var r = CONFIG.rounds[S.i];
+    S.modes[r.mode] = (S.modes[r.mode] || 0) + 1;
+    if (r.mode === "find") roundFind(r);
+    else if (r.mode === "odd") roundOdd(r);
+    else roundSpot(r);
+  }
+
+  function roundDone(score) {
+    S.roundScores.push(K.clamp(score, 0, 100));
+    K.fx.confetti(24); K.audio.correct();
+    S.i++;
+    setProgress();
+    setTimeout(nextRound, 650);
+  }
+
+  function makeBoard(cols) {
+    var b = K.el("div", { class: "board" });
+    b.style.gridTemplateColumns = "repeat(" + cols + ", 1fr)";
+    return b;
+  }
+  function cellBtn(emoji, label) {
+    return K.el("button", { class: "cell", "aria-label": label || "block", text: emoji });
+  }
+  function miss(cell) { S.wrong++; K.audio.wrong(); cell.classList.remove("kb-shake"); void cell.offsetWidth; cell.classList.add("kb-shake"); }
+
+  // ---------- FIND-IT ----------
+  function roundFind(r) {
+    var stage = K.$("#stage"); stage.innerHTML = "";
+    var target = K.pick(CONFIG.theme.tools.concat(CONFIG.theme.blocks));
+    var distractors = pool.filter(function (e) { return e !== target; });
+    var cells = [], i;
+    for (i = 0; i < r.targets; i++) cells.push(target);
+    for (i = r.targets; i < r.cells; i++) cells.push(K.pick(distractors));
+    K.shuffle(cells);
+
+    K.$("#instr").innerHTML = "Find all the <span class='tgt'>" + target + "</span> — there are " + r.targets + "!";
+    var board = makeBoard(r.cols);
+    var t0 = Date.now(), found = 0, wrong = 0;
+    cells.forEach(function (e) {
+      var c = cellBtn(e, e === target ? "target" : "block");
+      c.addEventListener("click", function () {
+        if (c.classList.contains("hit")) return;
+        if (e === target) {
+          c.classList.add("hit", "kb-pop"); K.audio.tap(); found++;
+          if (found === r.targets) {
+            var spd = K.clamp((r.targets * 3.5) / ((Date.now() - t0) / 1000), 0, 1);
+            var acc = r.targets / (r.targets + wrong);
+            roundDone(100 * (0.75 * acc + 0.25 * spd));
+          }
+        } else { wrong++; miss(c); }
+      });
+      board.appendChild(c);
+    });
+    stage.appendChild(board);
+  }
+
+  // ---------- ODD-ONE-OUT ----------
+  function roundOdd(r) {
+    var stage = K.$("#stage"); stage.innerHTML = "";
+    var base = K.pick(pool);
+    var odd = K.pick(pool.filter(function (e) { return e !== base; }));
+    var cells = [], oddAt = (Math.random() * r.cells) | 0;
+    for (var i = 0; i < r.cells; i++) cells.push(i === oddAt ? odd : base);
+
+    K.$("#instr").innerHTML = "One is different. Tap the odd one out!";
+    var board = makeBoard(r.cols);
+    var t0 = Date.now(), tries = 0;
+    cells.forEach(function (e, idx) {
+      var c = cellBtn(e, "block");
+      c.addEventListener("click", function () {
+        if (idx === oddAt) {
+          c.classList.add("hit", "kb-pop"); K.audio.tap();
+          var spd = K.clamp(6 / ((Date.now() - t0) / 1000), 0, 1);
+          var acc = 1 / (1 + tries);
+          roundDone(100 * (0.7 * acc + 0.3 * spd));
+        } else { tries++; miss(c); }
+      });
+      board.appendChild(c);
+    });
+    stage.appendChild(board);
+  }
+
+  // ---------- SPOT-THE-DIFFERENCE ----------
+  function roundSpot(r) {
+    var stage = K.$("#stage"); stage.innerHTML = "";
+    var n = r.rows * r.cols;
+    var base = [];
+    for (var i = 0; i < n; i++) base.push(K.pick(pool));
+    var copy = base.slice();
+    // choose diff positions
+    var idxs = []; for (i = 0; i < n; i++) idxs.push(i); K.shuffle(idxs);
+    var diffSet = {};
+    for (i = 0; i < r.diffs; i++) {
+      var pos = idxs[i]; diffSet[pos] = true;
+      var alt = K.pick(pool.filter(function (e) { return e !== base[pos]; }));
+      copy[pos] = alt;
+    }
+
+    K.$("#instr").innerHTML = "Spot the <b>" + r.diffs + "</b> things that changed — tap them below!";
+    var wrap = K.el("div", { class: "boards2" });
+    var boardA = makeBoard(r.cols); boardA.id = "boardA";
+    var boardB = makeBoard(r.cols);
+    base.forEach(function (e) { boardA.appendChild(cellBtn(e, "block")); });
+
+    var t0 = Date.now(), found = 0, wrong = 0;
+    copy.forEach(function (e, idx) {
+      var c = cellBtn(e, "block");
+      c.addEventListener("click", function () {
+        if (c.classList.contains("hit")) return;
+        if (diffSet[idx]) {
+          c.classList.add("hit", "kb-pop"); K.audio.tap(); found++;
+          if (found === r.diffs) {
+            var spd = K.clamp((r.diffs * 4) / ((Date.now() - t0) / 1000), 0, 1);
+            var acc = r.diffs / (r.diffs + wrong);
+            roundDone(100 * (0.7 * acc + 0.3 * spd));
+          }
+        } else { wrong++; miss(c); }
+      });
+      boardB.appendChild(c);
+    });
+
+    wrap.appendChild(K.el("div", { class: "lab", text: "Picture 1" }));
+    wrap.appendChild(boardA);
+    wrap.appendChild(K.el("div", { class: "lab", text: "Picture 2 — what changed?" }));
+    wrap.appendChild(boardB);
+    stage.appendChild(wrap);
+  }
+
+  // ---------- FINISH ----------
+  function finish() {
+    K.$("#bar").style.width = "100%";
+    var score = Math.round(S.roundScores.reduce(function (a, b) { return a + b; }, 0) / S.roundScores.length);
+    var dur = Math.round((Date.now() - S.t0) / 1000);
+    K.sessions.add({
+      skill: CONFIG.skill, game: CONFIG.game, score: score, durationSec: dur,
+      details: { rounds: CONFIG.rounds.length, wrongTaps: S.wrong, modes: S.modes }
+    });
+    var stars = score >= 85 ? "⭐⭐⭐" : score >= 65 ? "⭐⭐" : "⭐";
+    K.$("#stars").textContent = stars;
+    K.$("#doneTitle").textContent = score >= 85 ? "Sharp eyes! 🦅" : score >= 65 ? "Great focus! 🎯" : "Nice hunting! 👏";
+    K.$("#doneMsg").textContent = "You finished all " + CONFIG.rounds.length + " rounds. Your focus is getting stronger every play.";
+    show("done");
+    K.fx.confetti(110); K.audio.win();
+  }
+
+  K.ready(function () { paintSound(); show("start"); });
+})();
+</script>
+</body>
+</html>

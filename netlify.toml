@@ -1,0 +1,15 @@
+# Zero-cost static deploy. No build step — just publish the folder.
+[build]
+  publish = "."
+  command = ""
+
+# Never let the service worker or app shell get stuck in a stale cache.
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/*.html"
+  [headers.values]
+    Cache-Control = "no-cache"

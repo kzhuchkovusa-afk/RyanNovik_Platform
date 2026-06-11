@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dino Match</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Dino Match">
+<meta name="theme-color" content="#101a33">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="assets/kb-shared.css">
+<style>
+  :root { --accent:#FF8A65; --accent-ink:#3a1405; }
+  .progress-wrap { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
+  .progress-wrap .kb-bar { flex:1; }
+  .grid { display:grid; grid-template-columns: repeat(4, 1fr); gap:10px; width:100%; max-width:460px; margin:0 auto; }
+  .card { aspect-ratio: 3/4; perspective: 700px; cursor:pointer; }
+  .card .inner { position:relative; width:100%; height:100%; transition: transform .35s ease; transform-style: preserve-3d; }
+  .card.flip .inner { transform: rotateY(180deg); }
+  .face { position:absolute; inset:0; backface-visibility:hidden; -webkit-backface-visibility:hidden;
+          border-radius:14px; display:flex; align-items:center; justify-content:center; font-size: clamp(26px, 8.5vw, 46px); }
+  .back { background: linear-gradient(135deg, #ffb39a, var(--accent)); color: #5a2010; font-size: 30px; box-shadow: inset 0 0 0 2px rgba(255,255,255,.18); }
+  .front { background: #fbf3e7; border:1px solid rgba(0,0,0,.06); transform: rotateY(180deg); }
+  .card.done .front { background: #c9f7e5; box-shadow: inset 0 0 0 3px var(--good); }
+  .card.miss .front { background: rgba(255,209,102,.16); }
+  .stars { font-size:46px; letter-spacing:6px; }
+  .bigdino { font-size:96px; }
+</style>
+</head>
+<body>
+<main class="kb-app">
+  <header class="kb-top">
+    <button class="kb-btn kb-btn--round" id="home" aria-label="Back to hub">🏠</button>
+    <h1>🦕 Dino Match</h1>
+    <div class="grow"></div>
+    <button class="kb-btn kb-btn--round" id="sound" aria-label="Sound on/off">🔊</button>
+  </header>
+
+  <section id="start" class="kb-center">
+    <div class="bigdino">🦕🥚</div>
+    <h2 class="kb-title-xl">Dino Match</h2>
+    <p class="kb-sub">Flip two cards and find the matching dino friends. Remember where they are! It starts easy and grows.</p>
+    <button class="kb-btn kb-btn--primary kb-btn--xl" id="startBtn">Start matching ▶</button>
+  </section>
+
+  <section id="play" hidden>
+    <div class="progress-wrap">
+      <span class="kb-chip" id="chip">Pairs 0/4</span>
+      <div class="kb-bar"><i id="bar"></i></div>
+    </div>
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <section id="done" class="kb-center" hidden>
+    <div class="bigdino" id="winDino">🦕</div>
+    <div class="stars" id="stars">⭐</div>
+    <h2 class="kb-title-xl" id="doneTitle">Great memory!</h2>
+    <p class="kb-sub" id="doneMsg"></p>
+    <button class="kb-btn kb-btn--primary kb-btn--xl" id="again">Play again 🔁</button>
+    <button class="kb-btn kb-btn--xl" id="doneHome">Done — back home</button>
+  </section>
+</main>
+
+<script src="assets/kb-shared.js"></script>
+<script>
+(function () {
+  var K = KB;
+  // ---- CONFIG (re-skin: friendly symbols + the 4→… journey) ----
+  var CONFIG = {
+    skill: "memory", game: "dino-match",
+    // friendly dinos + Ice Age only — nothing scary
+    symbols: ["🦕","🦖","🦴","🥚","🦣","🐾","❄️","🌿","🍃","🪺","🦎","🌴"],
+    rounds: [4, 6, 8]   // pairs per round; supports up to 12 (symbols length)
+  };
+
+  var S = {};
+  function show(id) { ["start","play","done"].forEach(function (s) { K.$("#" + s).hidden = (s !== id); }); }
+  function paintSound() { K.$("#sound").textContent = K.audio.enabled ? "🔊" : "🔇"; }
+  K.$("#sound").addEventListener("click", function () { K.audio.toggle(); paintSound(); K.audio.tap(); });
+  K.$("#home").addEventListener("click", function () { K.audio.tap(); K.nav.toHub(); });
+  K.$("#doneHome").addEventListener("click", function () { K.audio.tap(); K.nav.toHub(); });
+  K.$("#startBtn").addEventListener("click", begin);
+  K.$("#again").addEventListener("click", begin);
+
+  function begin() {
+    K.audio.start();
+    S = { i: 0, t0: Date.now(), roundScores: [], totalTurns: 0 };
+    show("play");
+    startRound();
+  }
+
+  function startRound() {
+    if (S.i >= CONFIG.rounds.length) return finish();
+    var pairs = CONFIG.rounds[S.i];
+    K.$("#bar").style.width = Math.round((S.i / CONFIG.rounds.length) * 100) + "%";
+    var syms = K.shuffle(CONFIG.symbols.slice()).slice(0, pairs);
+    var deck = K.shuffle(syms.concat(syms));
+
+    var grid = K.$("#grid"); grid.innerHTML = "";
+    var first = null, lock = false, matched = 0, turns = 0;
+
+    function updateChip() { K.$("#chip").textContent = "Pairs " + matched + "/" + pairs; }
+    updateChip();
+
+    deck.forEach(function (sym) {
+      var inner = K.el("div", { class: "inner" }, [
+        K.el("div", { class: "face back", text: "🐾" }),
+        K.el("div", { class: "face front", text: sym })
+      ]);
+      var card = K.el("div", { class: "card", "data-sym": sym }, inner);
+      card.addEventListener("click", function () {
+        if (lock || card.classList.contains("flip") || card.classList.contains("done")) return;
+        card.classList.add("flip"); K.audio.tap();
+        if (!first) { first = card; return; }
+        turns++;
+        if (first.getAttribute("data-sym") === sym) {            // match → happy hop
+          first.classList.add("done"); card.classList.add("done");
+          K.fx.hop(first); K.fx.hop(card);   // hop the card, not the .front (front's rotateY/backface must stay)
+          K.audio.correct(); matched++; updateChip(); first = null;
+          if (matched === pairs) roundComplete(pairs, turns);
+        } else {                                                 // gentle no-match
+          lock = true; K.audio.wrong();
+          var a = first, b = card;
+          a.classList.add("miss"); b.classList.add("miss");
+          setTimeout(function () {
+            a.classList.remove("flip", "miss"); b.classList.remove("flip", "miss");
+            first = null; lock = false;
+          }, 820);
+        }
+      });
+      grid.appendChild(card);
+    });
+  }
+
+  function roundComplete(pairs, turns) {
+    S.totalTurns += turns;
+    S.roundScores.push(Math.round(100 * K.clamp(pairs / turns, 0, 1))); // efficiency: fewer turns = better
+    K.fx.confetti(40); K.audio.correct();
+    S.i++;
+    K.$("#bar").style.width = Math.round((S.i / CONFIG.rounds.length) * 100) + "%";
+    setTimeout(startRound, 750);
+  }
+
+  function finish() {
+    K.$("#bar").style.width = "100%";
+    var score = Math.round(S.roundScores.reduce(function (a, b) { return a + b; }, 0) / S.roundScores.length);
+    var dur = Math.round((Date.now() - S.t0) / 1000);
+    K.sessions.add({
+      skill: CONFIG.skill, game: CONFIG.game, score: score, durationSec: dur,
+      details: { rounds: CONFIG.rounds.slice(), totalTurns: S.totalTurns }
+    });
+    K.$("#winDino").textContent = K.pick(["🦕","🦖","🦣"]);
+    K.$("#stars").textContent = score >= 85 ? "⭐⭐⭐" : score >= 65 ? "⭐⭐" : "⭐";
+    K.$("#doneTitle").textContent = score >= 85 ? "Amazing memory! 🧠" : score >= 65 ? "Great memory! 🦕" : "Nice matching! 👏";
+    K.$("#doneMsg").textContent = "You matched every pair. Your memory gets stronger each time you play!";
+    show("done");
+    K.fx.confetti(110); K.audio.win();
+    var d = K.$("#winDino"); K.fx.hop(d); setTimeout(function () { K.fx.hop(d); }, 950);
+  }
+
+  K.ready(function () { paintSound(); show("start"); });
+})();
+</script>
+</body>
+</html>

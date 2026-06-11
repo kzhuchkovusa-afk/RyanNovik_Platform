@@ -1,0 +1,6 @@
+# dev QA artifacts (regenerate with tools/shots.mjs)
+tools/shots/
+
+node_modules/
+.DS_Store
+*.log
